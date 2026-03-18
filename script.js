@@ -9,6 +9,7 @@ let currentDrawCanvas = null;
 let canvasCtx = null;
 let currentTool = 'pen';
 let lastX = 0, lastY = 0;
+let lastSignatureData = null;  // NEW: Store signature for quick re-use
 
 document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('files').addEventListener('change', handleFileSelect, false);
@@ -39,7 +40,7 @@ function createFileSection(file, index) {
     fileSection.className = 'file-section';
     fileSection.id = `file-${index}`;
 
-    // ENHANCED TOOLBAR with Air Writing
+    // FULL TOOLBAR with Apply Signature!
     const toolbar = document.createElement('div');
     toolbar.className = 'drawing-toolbar';
     toolbar.innerHTML = `
@@ -50,6 +51,8 @@ function createFileSection(file, index) {
             <button class="draw-tool eraser" data-tool="eraser" title="Eraser">🗑️</button>
         </div>
         <button class="draw-action air-write" title="Air Writing (Hover Mode)">✋</button>
+        <button class="draw-action signature" title="Mac‑Style Signature Pad">✒️</button>
+        <button class="draw-action apply-sig" title="Apply Last Signature">📝</button>
         <button class="draw-action clear" title="Clear All">🧹</button>
         <button class="draw-action save" title="Save Annotated PDF Data">💾</button>
     `;
@@ -90,13 +93,29 @@ function createFileSection(file, index) {
         });
     });
 
-    // AIR WRITING MODE - NEW!
+    // AIR WRITING MODE
     const airWriteBtn = toolbar.querySelector('.air-write');
     airWriteBtn.addEventListener('click', function () {
         isAirWriting = !isAirWriting;
         airWriteBtn.classList.toggle('active');
         airWriteBtn.title = isAirWriting ? 'Air Writing ON (Hover finger above trackpad!)' : 'Air Writing (Hover Mode)';
         updateCanvasStates(fileSection);
+    });
+
+    // MAC‑STYLE SIGNATURE PAD
+    const signatureBtn = toolbar.querySelector('.signature');
+    signatureBtn.addEventListener('click', () => openSignaturePad(fileSection, toolbar));
+
+    // NEW: Apply Last Signature button
+    const applySigBtn = toolbar.querySelector('.apply-sig');
+    applySigBtn.addEventListener('click', () => {
+        if (!lastSignatureData) {
+            alert('👆 Create a signature first using the ✒️ button!');
+            return;
+        }
+        applyStoredSignature(fileSection);
+        applySigBtn.style.background = '#4a90e2';
+        applySigBtn.style.color = 'white';
     });
 
     // Clear + Save
@@ -111,6 +130,163 @@ function createFileSection(file, index) {
     } else {
         fileSection.innerHTML += `<p style="color:red;">❌ Unsupported: ${fileType}</p>`;
     }
+}
+
+// === MAC‑STYLE SIGNATURE PAD (Updated) ===
+function openSignaturePad(fileSection, toolbar) {
+    let existing = fileSection.querySelector('.signature-overlay');
+    if (existing) {
+        existing.classList.toggle('visible');
+        return;
+    }
+
+    const overlay = document.createElement('div');
+    overlay.className = 'signature-overlay';
+    overlay.innerHTML = `
+        <div class="signature-box">
+            <div class="signature-header">
+                <span>✒️ Mac Preview Signature Pad</span>
+                <button class="sig-close">✖</button>
+            </div>
+            <div class="signature-pad-container">
+                <canvas class="signature-canvas"></canvas>
+                <div class="signature-prompt">Drag finger on trackpad to sign (no press needed!)</div>
+            </div>
+            <div class="signature-actions">
+                <button class="sig-clear">Clear</button>
+                <button class="sig-apply">Apply & Save</button>
+            </div>
+        </div>
+    `;
+    fileSection.appendChild(overlay);
+
+    const sigCanvas = overlay.querySelector('.signature-canvas');
+    const box = overlay.querySelector('.signature-box');
+    const rect = box.getBoundingClientRect();
+    sigCanvas.width = rect.width - 40;
+    sigCanvas.height = 160;
+
+    initMacSignatureDrawing(sigCanvas);
+
+    overlay.querySelector('.sig-close').onclick = () => overlay.classList.remove('visible');
+    overlay.querySelector('.sig-clear').onclick = () => {
+        const ctx = sigCanvas.getContext('2d');
+        ctx.clearRect(0, 0, sigCanvas.width, sigCanvas.height);
+    };
+
+    // UPDATED: Save signature globally for quick re-use
+    overlay.querySelector('.sig-apply').onclick = () => {
+        lastSignatureData = sigCanvas.toDataURL('image/png');
+        applySignatureToLastPage(fileSection, sigCanvas);
+        overlay.classList.remove('visible');
+
+        // Visual feedback on toolbar button
+        const applySigBtn = toolbar.querySelector('.apply-sig');
+        if (applySigBtn) {
+            applySigBtn.style.background = '#4a90e2';
+            applySigBtn.style.color = 'white';
+            applySigBtn.title = 'Apply Last Signature (Ready!)';
+        }
+    };
+
+    setTimeout(() => overlay.classList.add('visible'), 10);
+}
+
+function initMacSignatureDrawing(canvas) {
+    const ctx = canvas.getContext('2d');
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#000';
+
+    let isSigDrawing = false;
+    let lastSigPoint = { x: 0, y: 0 };
+
+    canvas.addEventListener('pointerenter', () => {
+        canvas.style.cursor = 'none';
+        canvas.parentElement.querySelector('.signature-prompt').style.opacity = '0';
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+        e.preventDefault();
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+
+        let force = 1;
+        if (e.webkitForce !== undefined) {
+            force = e.webkitForce;
+        } else if (e.pressure) {
+            force = e.pressure;
+        }
+
+        if (force > 0.1 || e.buttons > 0) {
+            if (!isSigDrawing) {
+                isSigDrawing = true;
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                lastSigPoint = { x, y };
+            } else {
+                const width = Math.max(1.2, 4 - force * 8);
+                ctx.lineWidth = width;
+                ctx.globalAlpha = Math.min(1, force * 1.2);
+                ctx.lineTo(x, y);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                lastSigPoint = { x, y };
+            }
+        }
+    });
+
+    canvas.addEventListener('pointerleave', () => {
+        isSigDrawing = false;
+        canvas.style.cursor = 'default';
+    });
+
+    canvas.addEventListener('pointerdown', () => isSigDrawing = true);
+    canvas.addEventListener('pointerup', () => isSigDrawing = false);
+}
+
+function applySignatureToLastPage(fileSection, sigCanvas) {
+    const drawCanvases = fileSection.querySelectorAll('.draw-canvas');
+    if (!drawCanvases.length) return;
+
+    const target = drawCanvases[drawCanvases.length - 1];
+    const ctx = target.getContext('2d');
+
+    const sigImg = new Image();
+    sigImg.onload = () => {
+        const scale = 0.6;
+        const w = sigImg.width * scale;
+        const h = sigImg.height * scale;
+        const margin = 30;
+        const x = target.width - w - margin;
+        const y = target.height - h - margin;
+        ctx.drawImage(sigImg, x, y, w, h);
+    };
+    sigImg.src = sigCanvas.toDataURL('image/png');
+}
+
+function applyStoredSignature(fileSection) {
+    if (!lastSignatureData) return;
+
+    const drawCanvases = fileSection.querySelectorAll('.draw-canvas');
+    if (!drawCanvases.length) return;
+
+    const target = drawCanvases[drawCanvases.length - 1];
+    const ctx = target.getContext('2d');
+
+    const sigImg = new Image();
+    sigImg.onload = () => {
+        const scale = 0.6;
+        const w = sigImg.width * scale;
+        const h = sigImg.height * scale;
+        const margin = 30;
+        const x = target.width - w - margin;
+        const y = target.height - h - margin;
+        ctx.drawImage(sigImg, x, y, w, h);
+    };
+    sigImg.src = lastSignatureData;
 }
 
 function updateCanvasStates(fileSection) {
@@ -215,167 +391,155 @@ async function handlePDFFile(file, fileSection) {
     }
 }
 
-// === FULLY ENHANCED DRAWING SYSTEM ===
+
+
+// === ORIGINAL DRAWING SYSTEM ===
 function initDrawing(canvas) {
     canvas.addEventListener('pointerenter', onPointerEnter);
     canvas.addEventListener('pointermove', onPointerMove);
     canvas.addEventListener('pointerleave', onPointerLeave);
-    canvas.addEventListener('pointerdown', startDrawing);
-    canvas.addEventListener('pointerup', stopDrawing);
+    // Removed pointerdown/up - hover-only now
 }
 
+let drawingActive = false;  // NEW: Per-session drawing state
+
 function onPointerEnter(e) {
-    if (!isDrawingEnabled) return;
+    if (!isDrawingEnabled || isAirWriting) return;
     currentDrawCanvas = e.target;
     canvasCtx = currentDrawCanvas.getContext('2d');
-
-    if (isAirWriting) {
-        e.target.style.cursor = 'grab';
-        lastX = e.clientX - currentDrawCanvas.getBoundingClientRect().left;
-        lastY = e.clientY - currentDrawCanvas.getBoundingClientRect().top;
-    }
+    canvasCtx.lineCap = 'round';
+    canvasCtx.lineJoin = 'round';
+    currentDrawCanvas.style.cursor = 'none';  // Mac Preview feel [web:17]
+    drawingActive = true;  // START DETECTING
+    const rect = currentDrawCanvas.getBoundingClientRect();
+    lastX = e.clientX - rect.left;
+    lastY = e.clientY - rect.top;
 }
 
 function onPointerMove(e) {
-    if (!isDrawingEnabled || !currentDrawCanvas) return;
+    if (!isDrawingEnabled || !currentDrawCanvas || !drawingActive) return;
     e.preventDefault();
-
     const rect = currentDrawCanvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    const pressure = e.pressure || 0.5;
 
-    if (isAirWriting) {
-        // AIR WRITING: Hover gestures (no press needed!)
-        drawAirStroke(x, y, pressure);
-    } else if (isDrawing) {
-        // PRESS MODE: Traditional drawing
-        drawPressStroke(x, y, pressure);
+    // Pressure like signature pad [web:13]
+    let force = 1;
+    if (e.webkitForce !== undefined) force = e.webkitForce;
+    else if (e.pressure) force = e.pressure;
+
+    // Draw if pressure or button (starts/stops naturally)
+    if (force > 0.1 || e.buttons > 0) {
+        drawPressStroke(x, y, force);
     }
 }
 
 function onPointerLeave(e) {
-    if (isDrawing) stopDrawing();
-    if (isAirWriting) {
-        // Clear air preview on leave
-        if (canvasCtx) {
-            canvasCtx.clearRect(0, 0, currentDrawCanvas.width, currentDrawCanvas.height);
-        }
-    }
+    drawingActive = false;  // STOP DETECTING
     currentDrawCanvas = null;
     canvasCtx = null;
+    if (currentDrawCanvas) currentDrawCanvas.style.cursor = 'default';
 }
 
 function startDrawing(e) {
-    if (!isDrawingEnabled || isAirWriting) return; // Air mode doesn't need press
+    if (!isDrawingEnabled || isAirWriting) return;
 
     e.preventDefault();
     isDrawing = true;
     currentDrawCanvas = e.target;
     canvasCtx = currentDrawCanvas.getContext('2d');
 
+
     const rect = currentDrawCanvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-
-    canvasCtx.beginPath();
-    canvasCtx.moveTo(x, y);
-    lastX = x;
-    lastY = y;
-}
-
-function drawPressStroke(x, y, pressure) {
-    const smoothX = lastX * 0.6 + x * 0.4;
-    const smoothY = lastY * 0.6 + y * 0.4;
-
-    canvasCtx.lineCap = 'round';
-    canvasCtx.lineJoin = 'round';
-    canvasCtx.lineWidth = getLineWidth(pressure);
-    canvasCtx.strokeStyle = getStrokeColor();
-    canvasCtx.globalCompositeOperation = currentTool === 'eraser' ? 'destination-out' : 'source-over';
-
-    canvasCtx.lineTo(smoothX, smoothY);
-    canvasCtx.stroke();
-    canvasCtx.beginPath();
-    canvasCtx.moveTo(smoothX, smoothY);
-
-    lastX = smoothX;
-    lastY = smoothY;
-}
-
-function drawAirStroke(x, y, pressure) {
-    const smoothX = lastX * 0.7 + x * 0.3;
-    const smoothY = lastY * 0.7 + y * 0.3;
-
-    // FAINT AIR PREVIEW (like Wacom hover)
-    canvasCtx.save();
-    canvasCtx.globalAlpha = 0.25;
-    canvasCtx.strokeStyle = '#666';
-    canvasCtx.lineWidth = 3 * pressure;
-    canvasCtx.lineCap = 'round';
-    canvasCtx.lineJoin = 'round';
-    canvasCtx.lineTo(smoothX, smoothY);
-    canvasCtx.stroke();
-    canvasCtx.restore();
-
-    canvasCtx.beginPath();
-    canvasCtx.moveTo(smoothX, smoothY);
-    lastX = smoothX;
-    lastY = smoothY;
+    lastX = e.clientX - rect.left;
+    lastY = e.clientY - rect.top;
 }
 
 function stopDrawing() {
     isDrawing = false;
     currentDrawCanvas = null;
     canvasCtx = null;
-    lastX = 0;
-    lastY = 0;
 }
 
-function getLineWidth(pressure) {
-    let baseWidth = 3;
-    if (currentTool === 'highlighter') baseWidth = 18;
-    if (currentTool === 'eraser') baseWidth = 30;
-    return baseWidth * Math.max(0.25, pressure * 1.8);
+function drawPressStroke(x, y, pressure) {
+    if (!canvasCtx) return;
+
+    const color = currentTool === 'highlighter' ? 'rgba(255, 255, 0, 0.5)' : '#000';
+    const width = currentTool === 'highlighter' ? 20 : Math.max(1.5, 4 * pressure);
+    const alpha = currentTool === 'highlighter' ? 0.5 : Math.min(1, pressure * 1.2);
+
+    canvasCtx.strokeStyle = color;
+    canvasCtx.lineWidth = width;
+    canvasCtx.globalAlpha = alpha;
+
+    if (currentTool === 'eraser') {
+        canvasCtx.globalCompositeOperation = 'destination-out';
+        canvasCtx.lineWidth = 20;
+    } else {
+        canvasCtx.globalCompositeOperation = 'source-over';
+    }
+
+    canvasCtx.beginPath();
+    canvasCtx.moveTo(lastX, lastY);
+    canvasCtx.lineTo(x, y);
+    canvasCtx.stroke();
+    lastX = x;
+    lastY = y;
 }
 
-function getStrokeColor() {
-    if (currentTool === 'highlighter') return 'rgba(255, 255, 0, 0.4)';
-    if (currentTool === 'eraser') return 'rgba(255, 255, 255, 1)';
-    return '#000';
+function drawAirStroke(x, y, pressure) {
+    if (!canvasCtx) return;
+
+    const color = currentTool === 'highlighter' ? 'rgba(255, 255, 0, 0.5)' : '#000';
+    const width = currentTool === 'highlighter' ? 20 : Math.max(1.5, 4 * pressure);
+    const alpha = currentTool === 'highlighter' ? 0.5 : Math.min(1, pressure * 1.2);
+
+
+
+    canvasCtx.clearRect(0, 0, currentDrawCanvas.width, currentDrawCanvas.height);
+    canvasCtx.strokeStyle = color;
+    canvasCtx.lineWidth = width;
+    canvasCtx.globalAlpha = alpha;
+    canvasCtx.beginPath();
+    canvasCtx.moveTo(lastX, lastY);
+    canvasCtx.lineTo(x, y);
+    canvasCtx.stroke();
 }
 
 function clearAllDrawings(fileSection) {
-    const drawCanvases = fileSection.querySelectorAll('.draw-canvas');
-    drawCanvases.forEach(canvas => {
+    fileSection.querySelectorAll('.draw-canvas').forEach(canvas => {
         const ctx = canvas.getContext('2d');
         ctx.clearRect(0, 0, canvas.width, canvas.height);
     });
 }
 
 function saveDrawings(fileSection) {
-    const drawings = Array.from(fileSection.querySelectorAll('.draw-canvas')).map((canvas, index) => ({
-        page: index + 1,
-        data: canvas.toDataURL('image/png')
-    }));
-
-    const dataStr = JSON.stringify(drawings, null, 2);
-    const dataUri = 'data:application/json;charset=utf-8,' + encodeURIComponent(dataStr);
-    const link = document.createElement('a');
-    link.href = dataUri;
-    link.download = `air-annotated-${Date.now()}.json`;
-    link.click();
+    const data = [];
+    fileSection.querySelectorAll('.page-container').forEach((container, index) => {
+        const drawCanvas = container.querySelector('.draw-canvas');
+        if (drawCanvas) {
+            const imgData = drawCanvas.toDataURL('image/png');
+            data.push({ page: index + 1, drawing: imgData });
+        }
+    });
+    console.log('Saved Drawings Data:', data);
+    alert('✅ Drawings data saved to console (see DevTools)');
 }
 
 function formatFileSize(bytes) {
-    if (bytes === 0) return '0 Bytes';
-    const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    if (bytes < 1024) return bytes + ' B';
+    else if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+    else if (bytes < 1073741824) return (bytes / 1048576).toFixed(1) + ' MB';
+    else return (bytes / 1073741824).toFixed(1) + ' GB';
 }
 
 function escapeHtml(text) {
-    const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
-    return text.replace(/[&<>"']/g, m => map[m]);
+    const map = {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#039;'
+    };
+    return text.replace(/[&<>"']/g, function (m) { return map[m]; });
 }
