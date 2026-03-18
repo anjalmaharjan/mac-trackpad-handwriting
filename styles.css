@@ -1,0 +1,164 @@
+body {
+    font-family: Arial, sans-serif;
+    max-width: 1000px;
+    margin: 0 auto;
+    padding: 20px;
+}
+
+.upload-area {
+    border: 2px dashed #007bff;
+    padding: 40px;
+    text-align: center;
+    margin-bottom: 20px;
+    background: #f8f9ff;
+}
+
+input[type="file"] {
+    margin: 10px 0;
+    padding: 10px;
+    border: 2px solid #ddd;
+    border-radius: 5px;
+}
+
+button {
+    background: #007bff;
+    color: white;
+    border: none;
+    padding: 12px 24px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 16px;
+}
+
+button:hover {
+    background: #0056b3;
+}
+
+.file-section {
+    border: 1px solid #ddd;
+    margin: 20px 0;
+    padding: 20px;
+    border-radius: 8px;
+    background: white;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+.file-header {
+    font-size: 18px;
+    font-weight: bold;
+    margin-bottom: 15px;
+    color: #333;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.page-count {
+    color: #666;
+    font-size: 14px;
+}
+
+.text-content {
+    background: #f8f9fa;
+    padding: 15px;
+    border-radius: 5px;
+    white-space: pre-wrap;
+    font-family: monospace;
+    max-height: 400px;
+    overflow: auto;
+}
+
+.pdf-pages {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+.pdf-canvas {
+    border: 1px solid #ddd;
+    max-width: 100%;
+    height: auto;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.page-label {
+    font-weight: bold;
+    color: #007bff;
+    margin-left: 10px;
+}
+
+.file-info {
+    color: #666;
+    font-size: 14px;
+    margin-top: 10px;
+    padding: 10px;
+    background: #e9ecef;
+    border-radius: 4px;
+}
+
+.loading {
+    color: #007bff;
+    font-style: italic;
+}
+
+.drawing-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 15px 0;
+    padding: 12px 20px;
+    background: rgba(255, 255, 255, 0.95);
+    border-radius: 25px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
+    backdrop-filter: blur(15px);
+    flex-wrap: wrap;
+}
+
+.draw-toggle {
+    padding: 10px 15px !important;
+    border-radius: 20px !important;
+    font-weight: 600 !important;
+    min-width: 85px;
+}
+
+.draw-toggle.active {
+    background: linear-gradient(135deg, #48bb78, #38a169) !important;
+    color: white !important;
+}
+
+.draw-toggle:not(.active) {
+    background: rgba(229, 231, 235, 0.8) !important;
+    color: #718096 !important;
+}
+
+.tools-group {
+    display: flex;
+    gap: 8px;
+    transition: all 0.3s ease;
+}
+
+.draw-action {
+    padding: 10px 15px !important;
+    border-radius: 20px !important;
+    font-size: 14px !important;
+    font-weight: 500 !important;
+}
+
+.draw-action.clear {
+    background: rgba(245, 101, 101, 0.2) !important;
+    color: #c53030 !important;
+}
+
+.draw-action.clear:hover {
+    background: rgba(245, 101, 101, 0.4) !important;
+}
+
+.draw-action.save {
+    background: rgba(72, 187, 120, 0.2) !important;
+    color: #38a169 !important;
+}
+
+.draw-action.save:hover {
+    background: rgba(72, 187, 120, 0.4) !important;
+}
